@@ -1,0 +1,2298 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>節奏大亂鬥 Rhythm Clash</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js for procedural chiptune music & SFX -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- QRCode.js for generating multiplayer battle QR codes -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Google Fonts: Fredoka (cartoon display) + Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        /* Cartoon Comic Style Design System */
+        :root {
+            --ink: #1e1b4b;
+            --bg-cream: #fef9c3;
+            --pop-yellow: #fde047;
+            --pop-pink: #f43f5e;
+            --pop-cyan: #38bdf8;
+            --pop-lime: #4ade80;
+            --pop-purple: #a855f7;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            background-color: #38bdf8;
+            background-image:
+                radial-gradient(rgba(255, 255, 255, 0.35) 3px, transparent 3px),
+                linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #f472b6 100%);
+            background-size: 24px 24px, 100% 100%;
+            color: var(--ink);
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Thick cartoon outlines & hard offset shadows */
+        .comic-box {
+            background: #ffffff;
+            border: 4px solid var(--ink);
+            border-radius: 24px;
+            box-shadow: 6px 6px 0px var(--ink);
+        }
+
+        .comic-card {
+            background: #ffffff;
+            border: 3.5px solid var(--ink);
+            border-radius: 20px;
+            box-shadow: 5px 5px 0px var(--ink);
+            transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+
+        .comic-card:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 7px 7px 0px var(--ink);
+        }
+
+        .comic-card.selected {
+            background: #fef08a;
+            transform: translate(-2px, -2px);
+            box-shadow: 7px 7px 0px var(--ink);
+        }
+
+        .comic-btn {
+            border: 3.5px solid var(--ink);
+            border-radius: 16px;
+            box-shadow: 0px 5px 0px var(--ink);
+            font-weight: 900;
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .comic-btn:hover:not(:disabled) {
+            filter: brightness(1.05);
+        }
+
+        .comic-btn:active:not(:disabled),
+        .comic-btn.pressed {
+            transform: translateY(4px);
+            box-shadow: 0px 1px 0px var(--ink);
+        }
+
+        .comic-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .comic-title {
+            text-shadow:
+                3px 3px 0px var(--ink),
+                -2px -2px 0px var(--ink),
+                2px -2px 0px var(--ink),
+                -2px 2px 0px var(--ink),
+                0px 5px 0px var(--ink);
+        }
+
+        /* Directional Rhythm Pad Buttons */
+        .arrow-pad {
+            border: 4px solid var(--ink);
+            border-radius: 20px;
+            box-shadow: 0px 6px 0px var(--ink);
+            transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.06s ease;
+            touch-action: manipulation;
+            cursor: pointer;
+        }
+
+        .arrow-pad.active-hit {
+            transform: translateY(5px) scale(0.96);
+            box-shadow: 0px 1px 0px var(--ink);
+            filter: brightness(1.25);
+        }
+
+        /* Character Animations */
+        @keyframes bounceIdle {
+            0%, 100% { transform: translateY(0px) scaleY(1); }
+            50% { transform: translateY(-6px) scaleY(1.03); }
+        }
+
+        @keyframes attackPop {
+            0% { transform: scale(1) rotate(0deg); }
+            40% { transform: scale(1.18) rotate(-6deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+
+        @keyframes hitShake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px) rotate(-4deg); }
+            75% { transform: translateX(8px) rotate(4deg); }
+        }
+
+        .anim-idle {
+            animation: bounceIdle 1.2s ease-in-out infinite;
+        }
+
+        .anim-attack {
+            animation: attackPop 0.25s ease-out;
+        }
+
+        .anim-shake {
+            animation: hitShake 0.28s ease-out;
+        }
+
+        /* Canvas container */
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 18px;
+        }
+
+        /* Hide scrollbars cleanly where unneeded */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-2 sm:p-4">
+
+    <!-- Custom Toast / Notification Banner (No alert() or confirm()) -->
+    <div id="toastBox" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden max-w-[92vw]">
+        <div class="comic-box bg-yellow-300 px-5 py-3 font-black text-base sm:text-lg text-indigo-950 flex items-center gap-2">
+            <span id="toastIcon">✨</span>
+            <span id="toastMsg">通知訊息</span>
+        </div>
+    </div>
+
+    <!-- Main App Container -->
+    <div class="w-full max-w-4xl mx-auto">
+
+        <!-- Top Header Bar -->
+        <header class="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+            <div class="flex items-center gap-2">
+                <span class="text-3xl sm:text-4xl">🎵</span>
+                <h1 class="text-2xl sm:text-4xl font-black text-yellow-300 comic-title tracking-wide">
+                    節奏大亂鬥
+                </h1>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="btnSoundToggle" class="comic-btn bg-white text-indigo-950 px-3 py-1.5 text-sm">
+                    🔊 音效開
+                </button>
+                <button id="btnOpenLeaderboard" class="comic-btn bg-yellow-300 text-indigo-950 px-3 py-1.5 text-sm">
+                    🏆 排行榜
+                </button>
+                <button id="btnHome" class="comic-btn bg-pink-400 text-white px-3 py-1.5 text-sm hidden">
+                    🏠 主選單
+                </button>
+            </div>
+        </header>
+
+        <!-- ==================== SCREEN 1: HOME / CHARACTER & MODE SETUP ==================== -->
+        <section id="screenHome" class="comic-box p-4 sm:p-6 space-y-5">
+            <!-- Player Name & Mode Tabs -->
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-sky-100 border-3 border-indigo-950 rounded-2xl p-3" style="border: 3px solid #1e1b4b;">
+                <div class="flex items-center gap-2 flex-1">
+                    <span class="font-black text-base sm:text-lg whitespace-nowrap">🎮 玩家暱稱：</span>
+                    <input id="inputPlayerName" type="text" maxlength="12" placeholder="輸入你的名字..."
+                        class="w-full max-w-[200px] px-3 py-1.5 rounded-xl border-2 border-indigo-950 font-bold text-indigo-950 bg-white focus:outline-none focus:ring-2 focus:ring-pink-400"
+                        value="節奏勇者">
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button id="tabSolo" class="comic-btn bg-yellow-300 text-indigo-950 px-3 py-2 text-xs sm:text-sm flex-1 sm:flex-none">
+                        👾 單人打反派
+                    </button>
+                    <button id="tabLocal2p" class="comic-btn bg-white text-indigo-950 px-3 py-2 text-xs sm:text-sm flex-1 sm:flex-none">
+                        💻 電腦雙人對戰
+                    </button>
+                    <button id="tabVersus" class="comic-btn bg-purple-400 text-white px-3 py-2 text-xs sm:text-sm flex-1 sm:flex-none">
+                        📱 平板 QR 對戰
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 1: Choose Protagonist (Male / Female) -->
+            <div>
+                <h2 class="text-lg sm:text-xl font-black mb-2 flex items-center gap-2">
+                    <span class="bg-pink-500 text-white px-2.5 py-0.5 rounded-lg border-2 border-indigo-950 text-sm">STEP 1</span>
+                    選擇你的主角（男／女主角）
+                </h2>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="heroGrid">
+                    <!-- Populated via JS with SVG Cartoon Heroes -->
+                </div>
+            </div>
+
+            <!-- Step 2A: Solo Mode - Choose Villain -->
+            <div id="panelSolo">
+                <h2 class="text-lg sm:text-xl font-black mb-2 flex items-center gap-2">
+                    <span class="bg-cyan-400 text-indigo-950 px-2.5 py-0.5 rounded-lg border-2 border-indigo-950 text-sm">STEP 2</span>
+                    選擇要挑戰的遊戲反派
+                </h2>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" id="villainGrid">
+                    <!-- Populated via JS with SVG Cartoon Villains -->
+                </div>
+
+                <div class="mt-5 flex justify-center">
+                    <button id="btnStartSolo" class="comic-btn bg-lime-400 text-indigo-950 text-xl sm:text-2xl px-8 py-3.5 w-full sm:w-auto">
+                        ⚡ 開始節奏對決！
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 2B: Multiplayer Tablet QR Battle Panel -->
+            <div id="panelVersus" class="hidden space-y-4">
+                <h2 class="text-lg sm:text-xl font-black flex items-center gap-2">
+                    <span class="bg-purple-500 text-white px-2.5 py-0.5 rounded-lg border-2 border-indigo-950 text-sm">STEP 2</span>
+                    平板連線對戰（掃描 QR Code 一起玩！）
+                </h2>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Create Room + QR Code -->
+                    <div class="comic-card p-4 bg-purple-50 flex flex-col items-center text-center gap-3">
+                        <h3 class="font-black text-lg text-purple-900">📡 建立對戰房間</h3>
+                        <p class="text-sm font-bold text-indigo-900/80">建立房間後會產生 QR Code，讓另一台平板掃描就能即時 PK！</p>
+
+                        <!-- Difficulty / Song Selector for VS -->
+                        <div class="w-full flex items-center justify-center gap-2">
+                            <span class="text-sm font-black">對戰曲目：</span>
+                            <select id="vsSongSelect" class="px-3 py-1 rounded-xl border-2 border-indigo-950 font-bold bg-white text-sm">
+                                <option value="0">👑 史萊姆國王 (95 BPM)</option>
+                                <option value="1">🔥 火焰恐龍王 (105 BPM)</option>
+                                <option value="2">👻 像素幽靈王 (118 BPM)</option>
+                                <option value="3">🐙 太空章魚船長 (125 BPM)</option>
+                                <option value="4">🤖 瘋狂機械博士 (132 BPM)</option>
+                                <option value="5">😈 暗黑節奏魔王 (145 BPM)</option>
+                            </select>
+                        </div>
+
+                        <button id="btnCreateRoom" class="comic-btn bg-yellow-300 text-indigo-950 px-5 py-2.5 text-base w-full">
+                            ✨ 產生對戰 QR Code
+                        </button>
+
+                        <!-- QR Code Display Area -->
+                        <div id="qrArea" class="hidden flex-col items-center gap-2 w-full bg-white p-3 rounded-2xl border-2 border-indigo-950">
+                            <div id="qrcodeContainer" class="p-2 bg-white rounded-xl border-2 border-indigo-950"></div>
+                            <div class="text-sm font-black">
+                                房間代碼：<span id="displayRoomCode" class="text-xl text-pink-600 tracking-widest">----</span>
+                            </div>
+                            <div class="flex gap-2 w-full">
+                                <button id="btnCopyRoomLink" class="comic-btn bg-sky-300 text-indigo-950 px-3 py-1.5 text-xs flex-1">
+                                    📋 複製對戰連結
+                                </button>
+                                <button id="btnCancelRoom" class="comic-btn bg-rose-400 text-white px-3 py-1.5 text-xs">
+                                    取消
+                                </button>
+                            </div>
+                            <div id="roomWaitingStatus" class="text-xs sm:text-sm font-bold text-purple-700 animate-pulse mt-1">
+                                等待另一台平板掃描加入中...
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Join Room -->
+                    <div class="comic-card p-4 bg-sky-50 flex flex-col items-center justify-between text-center gap-3">
+                        <div class="space-y-2 w-full">
+                            <h3 class="font-black text-lg text-sky-900">📲 加入別人的房間</h3>
+                            <p class="text-sm font-bold text-indigo-900/80">
+                                用平板相機掃描對方的 QR Code 會自動加入，或直接輸入 4 位數房間代碼：
+                            </p>
+                            <div class="flex gap-2 mt-3">
+                                <input id="inputJoinCode" type="text" maxlength="6" placeholder="例如：4829"
+                                    class="flex-1 text-center text-xl font-black tracking-widest uppercase px-3 py-2 rounded-xl border-3 border-indigo-950 bg-white"
+                                    style="border: 3px solid #1e1b4b;">
+                                <button id="btnJoinRoom" class="comic-btn bg-lime-400 text-indigo-950 px-5 py-2 text-base">
+                                    加入！
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="w-full bg-white/80 rounded-xl p-3 border-2 border-dashed border-indigo-950 text-left text-xs sm:text-sm font-bold space-y-1">
+                            <p>💡 <span class="text-pink-600">對戰小撇步：</span></p>
+                            <p>• 兩台平板只要開著同一個遊戲頁面即可即時同步分數！</p>
+                            <p>• 按對「上下左右」方向鍵就能加分並推動能量條擊退對手！</p>
+                            <p id="cloudStatusText" class="text-emerald-700">🟢 連線系統準備中...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ready Lobby Banner when 2 players connected -->
+                <div id="vsLobbyReady" class="hidden comic-card bg-lime-100 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <span class="text-3xl">⚔️</span>
+                        <div>
+                            <div class="font-black text-lg">對手已連線：<span id="vsOpponentName" class="text-pink-600">玩家2</span></div>
+                            <div class="text-xs sm:text-sm font-bold text-indigo-900">雙方準備好就可以由房主開始對戰！</div>
+                        </div>
+                    </div>
+                    <button id="btnStartVersusMatch" class="comic-btn bg-pink-500 text-white px-6 py-2.5 text-lg">
+                        🚀 開始雙人對戰！
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 2C: PC Local 2-Player Keyboard Battle Panel -->
+            <div id="panelLocal2p" class="hidden space-y-4">
+                <h2 class="text-lg sm:text-xl font-black flex items-center gap-2">
+                    <span class="bg-orange-400 text-indigo-950 px-2.5 py-0.5 rounded-lg border-2 border-indigo-950 text-sm">STEP 2</span>
+                    電腦雙人同機 PK（一台電腦兩個人一起玩！）
+                </h2>
+
+                <!-- Keyboard Controls Guide -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="comic-card p-3.5 bg-sky-50 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="font-black text-base text-sky-900">🟦 玩家 1（左側軌道）</div>
+                            <div class="text-xs font-bold text-indigo-900/80 mt-0.5">使用上方 STEP 1 選擇的主角</div>
+                        </div>
+                        <div class="flex gap-1 font-black text-xs sm:text-sm">
+                            <span class="bg-rose-400 text-white px-2 py-1 rounded-lg border-2 border-indigo-950">A</span>
+                            <span class="bg-sky-400 text-white px-2 py-1 rounded-lg border-2 border-indigo-950">S</span>
+                            <span class="bg-lime-400 text-indigo-950 px-2 py-1 rounded-lg border-2 border-indigo-950">W</span>
+                            <span class="bg-yellow-300 text-indigo-950 px-2 py-1 rounded-lg border-2 border-indigo-950">D</span>
+                        </div>
+                    </div>
+                    <div class="comic-card p-3.5 bg-pink-50 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="font-black text-base text-pink-900">🟥 玩家 2（右側軌道）</div>
+                            <div class="text-xs font-bold text-indigo-900/80 mt-0.5">使用鍵盤右側方向鍵操作</div>
+                        </div>
+                        <div class="flex gap-1 font-black text-xs sm:text-sm">
+                            <span class="bg-rose-400 text-white px-2 py-1 rounded-lg border-2 border-indigo-950">⬅</span>
+                            <span class="bg-sky-400 text-white px-2 py-1 rounded-lg border-2 border-indigo-950">⬇</span>
+                            <span class="bg-lime-400 text-indigo-950 px-2 py-1 rounded-lg border-2 border-indigo-950">⬆</span>
+                            <span class="bg-yellow-300 text-indigo-950 px-2 py-1 rounded-lg border-2 border-indigo-950">➡</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- P2 Name & Song Selection -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-amber-50 p-3.5 rounded-2xl border-3 border-indigo-950" style="border: 3px solid #1e1b4b;">
+                    <div class="flex items-center gap-2">
+                        <span class="font-black text-sm sm:text-base whitespace-nowrap">🎮 玩家 2 暱稱：</span>
+                        <input id="inputP2Name" type="text" maxlength="12" placeholder="輸入玩家2名字..."
+                            class="w-full px-3 py-1.5 rounded-xl border-2 border-indigo-950 font-bold text-indigo-950 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400"
+                            value="鍵盤挑戰者">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-black text-sm sm:text-base whitespace-nowrap">🎵 對戰曲目：</span>
+                        <select id="local2pSongSelect" class="flex-1 px-3 py-1.5 rounded-xl border-2 border-indigo-950 font-bold bg-white text-sm">
+                            <option value="0">👑 史萊姆國王 (95 BPM)</option>
+                            <option value="1" selected>🔥 火焰恐龍王 (105 BPM)</option>
+                            <option value="2">👻 像素幽靈王 (118 BPM)</option>
+                            <option value="3">🐙 太空章魚船長 (125 BPM)</option>
+                            <option value="4">🤖 瘋狂機械博士 (132 BPM)</option>
+                            <option value="5">😈 暗黑節奏魔王 (145 BPM)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- P2 Hero Selection -->
+                <div>
+                    <div class="font-black text-sm sm:text-base mb-2">選擇玩家 2 的角色：</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" id="p2HeroGrid">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+
+                <div class="flex justify-center pt-1">
+                    <button id="btnStartLocal2p" class="comic-btn bg-orange-400 text-indigo-950 text-xl sm:text-2xl px-8 py-3.5 w-full sm:w-auto">
+                        ⚔️ 開始電腦雙人對戰！
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== SCREEN 2: RHYTHM BATTLE GAMEPLAY ==================== -->
+        <section id="screenGame" class="hidden space-y-3">
+            <!-- Battle HUD: Player vs Villain / Opponent -->
+            <div class="comic-box p-3 sm:p-4 bg-white">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <!-- Left: Hero -->
+                    <div class="flex items-center gap-2 sm:gap-3">
+                        <div id="hudHeroAvatar" class="w-12 h-12 sm:w-16 sm:h-16 bg-sky-100 rounded-2xl border-3 border-indigo-950 flex items-center justify-center overflow-hidden anim-idle" style="border: 3px solid #1e1b4b;">
+                        </div>
+                        <div>
+                            <div id="hudHeroName" class="font-black text-sm sm:text-base leading-tight">主角</div>
+                            <div class="text-xl sm:text-2xl font-black text-pink-600 leading-none" id="hudScore">0</div>
+                            <div class="text-xs font-bold text-indigo-900/70">COMBO <span id="hudCombo" class="text-orange-500 font-black">0</span></div>
+                        </div>
+                    </div>
+
+                    <!-- Center: Song Progress & VS Badge -->
+                    <div class="flex flex-col items-center">
+                        <span class="bg-yellow-300 border-2 border-indigo-950 rounded-full px-3 py-0.5 text-xs sm:text-sm font-black shadow-sm">
+                            VS
+                        </span>
+                        <div class="text-xs font-black mt-1 text-indigo-900" id="hudTimer">00:45</div>
+                    </div>
+
+                    <!-- Right: Villain / P2 -->
+                    <div class="flex items-center gap-2 sm:gap-3 flex-row-reverse text-right">
+                        <div id="hudEnemyAvatar" class="w-12 h-12 sm:w-16 sm:h-16 bg-rose-100 rounded-2xl border-3 border-indigo-950 flex items-center justify-center overflow-hidden anim-idle" style="border: 3px solid #1e1b4b;">
+                        </div>
+                        <div>
+                            <div id="hudEnemyName" class="font-black text-sm sm:text-base leading-tight">反派</div>
+                            <div class="text-xl sm:text-2xl font-black text-purple-600 leading-none" id="hudEnemyScore">0</div>
+                            <div class="text-xs font-bold text-indigo-900/70" id="hudEnemySub">BOSS 戰力</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tug-of-War Clash Bar -->
+                <div class="relative w-full h-5 bg-rose-400 rounded-full border-3 border-indigo-950 overflow-hidden" style="border: 3px solid #1e1b4b;">
+                    <div id="clashBarFill" class="h-full bg-lime-400 transition-all duration-150" style="width: 50%;"></div>
+                    <div class="absolute top-0 bottom-0 left-1/2 w-1 bg-indigo-950 -translate-x-1/2"></div>
+                </div>
+            </div>
+
+            <!-- Rhythm Highway Canvas -->
+            <div class="comic-box p-2 bg-indigo-950 relative overflow-hidden" style="height: clamp(270px, 44vh, 420px);">
+                <canvas id="gameCanvas"></canvas>
+
+                <!-- Countdown Overlay -->
+                <div id="countdownOverlay" class="hidden absolute inset-0 bg-indigo-950/75 flex flex-col items-center justify-center z-20 rounded-2xl">
+                    <div id="countdownText" class="text-6xl sm:text-8xl font-black text-yellow-300 comic-title animate-bounce">3</div>
+                    <div class="text-white font-bold text-base sm:text-lg mt-2">準備按 上下左右 方向鍵！</div>
+                </div>
+            </div>
+
+            <!-- Touch & Visual Directional Controls (Outside Canvas, Bottom Center) -->
+            <div id="padsSingle" class="grid grid-cols-4 gap-2 sm:gap-4 px-1">
+                <button id="pad-0" data-lane="0" class="arrow-pad bg-rose-400 text-white py-3.5 sm:py-5 flex flex-col items-center justify-center">
+                    <span class="text-3xl sm:text-4xl font-black leading-none">⬅️</span>
+                    <span class="text-xs sm:text-sm font-black mt-1">左 (A)</span>
+                </button>
+                <button id="pad-1" data-lane="1" class="arrow-pad bg-sky-400 text-white py-3.5 sm:py-5 flex flex-col items-center justify-center">
+                    <span class="text-3xl sm:text-4xl font-black leading-none">⬇️</span>
+                    <span class="text-xs sm:text-sm font-black mt-1">下 (S)</span>
+                </button>
+                <button id="pad-2" data-lane="2" class="arrow-pad bg-lime-400 text-indigo-950 py-3.5 sm:py-5 flex flex-col items-center justify-center">
+                    <span class="text-3xl sm:text-4xl font-black leading-none">⬆️</span>
+                    <span class="text-xs sm:text-sm font-black mt-1">上 (W)</span>
+                </button>
+                <button id="pad-3" data-lane="3" class="arrow-pad bg-yellow-300 text-indigo-950 py-3.5 sm:py-5 flex flex-col items-center justify-center">
+                    <span class="text-3xl sm:text-4xl font-black leading-none">➡️</span>
+                    <span class="text-xs sm:text-sm font-black mt-1">右 (D)</span>
+                </button>
+            </div>
+
+            <!-- PC Local 2P Split Controls (P1: A S W D | P2: ⬅ ⬇ ⬆ ➡) -->
+            <div id="padsLocal2p" class="hidden grid-cols-2 gap-3 sm:gap-6 px-1">
+                <div class="grid grid-cols-4 gap-1.5 sm:gap-2">
+                    <button id="p1-pad-0" class="arrow-pad bg-rose-400 text-white py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">A</span>
+                        <span class="text-[11px] font-bold">⬅</span>
+                    </button>
+                    <button id="p1-pad-1" class="arrow-pad bg-sky-400 text-white py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">S</span>
+                        <span class="text-[11px] font-bold">⬇</span>
+                    </button>
+                    <button id="p1-pad-2" class="arrow-pad bg-lime-400 text-indigo-950 py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">W</span>
+                        <span class="text-[11px] font-bold">⬆</span>
+                    </button>
+                    <button id="p1-pad-3" class="arrow-pad bg-yellow-300 text-indigo-950 py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">D</span>
+                        <span class="text-[11px] font-bold">➡</span>
+                    </button>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5 sm:gap-2">
+                    <button id="p2-pad-0" class="arrow-pad bg-rose-400 text-white py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">⬅</span>
+                        <span class="text-[11px] font-bold">左</span>
+                    </button>
+                    <button id="p2-pad-1" class="arrow-pad bg-sky-400 text-white py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">⬇</span>
+                        <span class="text-[11px] font-bold">下</span>
+                    </button>
+                    <button id="p2-pad-2" class="arrow-pad bg-lime-400 text-indigo-950 py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">⬆</span>
+                        <span class="text-[11px] font-bold">上</span>
+                    </button>
+                    <button id="p2-pad-3" class="arrow-pad bg-yellow-300 text-indigo-950 py-3 flex flex-col items-center justify-center">
+                        <span class="text-xl sm:text-2xl font-black leading-none">➡</span>
+                        <span class="text-[11px] font-bold">右</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bottom Utility Controls -->
+            <div class="flex justify-center gap-3 pt-1">
+                <button id="btnQuitGame" class="comic-btn bg-white text-indigo-950 px-5 py-2 text-sm">
+                    🚪 退出對戰
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== SCREEN 3: RESULT & LEADERBOARD ==================== -->
+        <section id="screenResult" class="hidden comic-box p-5 sm:p-7 space-y-5 text-center">
+            <div id="resultBanner" class="text-4xl sm:text-5xl font-black text-yellow-300 comic-title">
+                🎉 挑戰成功！
+            </div>
+
+            <div class="flex items-center justify-center gap-4 sm:gap-8">
+                <div class="flex flex-col items-center">
+                    <div id="resHeroAvatar" class="w-20 h-20 sm:w-24 sm:h-24 bg-sky-100 rounded-2xl border-4 border-indigo-950 p-1"></div>
+                    <span id="resHeroName" class="font-black mt-1 text-base">你</span>
+                    <span id="resMyScore" class="text-2xl sm:text-3xl font-black text-pink-600">0</span>
+                </div>
+                <div class="text-3xl font-black text-indigo-950">VS</div>
+                <div class="flex flex-col items-center">
+                    <div id="resEnemyAvatar" class="w-20 h-20 sm:w-24 sm:h-24 bg-rose-100 rounded-2xl border-4 border-indigo-950 p-1"></div>
+                    <span id="resEnemyName" class="font-black mt-1 text-base">對手</span>
+                    <span id="resEnemyScore" class="text-2xl sm:text-3xl font-black text-purple-600">0</span>
+                </div>
+            </div>
+
+            <!-- Accuracy Stats -->
+            <div class="grid grid-cols-4 gap-2 max-w-lg mx-auto">
+                <div class="bg-yellow-100 border-2 border-indigo-950 rounded-xl p-2">
+                    <div class="text-xs font-bold">PERFECT</div>
+                    <div id="statPerfect" class="text-lg font-black text-orange-600">0</div>
+                </div>
+                <div class="bg-lime-100 border-2 border-indigo-950 rounded-xl p-2">
+                    <div class="text-xs font-bold">GOOD</div>
+                    <div id="statGood" class="text-lg font-black text-emerald-600">0</div>
+                </div>
+                <div class="bg-rose-100 border-2 border-indigo-950 rounded-xl p-2">
+                    <div class="text-xs font-bold">MISS</div>
+                    <div id="statMiss" class="text-lg font-black text-rose-600">0</div>
+                </div>
+                <div class="bg-sky-100 border-2 border-indigo-950 rounded-xl p-2">
+                    <div class="text-xs font-bold">MAX COMBO</div>
+                    <div id="statMaxCombo" class="text-lg font-black text-sky-600">0</div>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap justify-center gap-3">
+                <button id="btnPlayAgain" class="comic-btn bg-lime-400 text-indigo-950 px-6 py-3 text-lg">
+                    🔄 再玩一場
+                </button>
+                <button id="btnResultLeaderboard" class="comic-btn bg-yellow-300 text-indigo-950 px-6 py-3 text-lg">
+                    🏆 查看排行榜
+                </button>
+                <button id="btnResultHome" class="comic-btn bg-sky-300 text-indigo-950 px-6 py-3 text-lg">
+                    🏠 回主選單
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== MODAL: LEADERBOARD ==================== -->
+        <div id="modalLeaderboard" class="hidden fixed inset-0 bg-indigo-950/70 z-40 flex items-center justify-center p-3">
+            <div class="comic-box w-full max-w-lg bg-white p-4 sm:p-6 max-h-[85vh] flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-2xl font-black flex items-center gap-2">
+                        🏆 節奏高手排行榜
+                    </h2>
+                    <button id="btnCloseLeaderboard" class="comic-btn bg-rose-400 text-white px-3 py-1 text-sm">
+                        ✖ 關閉
+                    </button>
+                </div>
+                <div id="leaderboardList" class="overflow-y-auto space-y-2 pr-1 flex-1">
+                    <!-- Populated via JS / Firestore -->
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ==================== GAME LOGIC & FIREBASE MULTIPLAYER ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =========================================================================
+        // 1. CARTOON SVG CHARACTERS (Protagonists & Villains)
+        // =========================================================================
+        const HEROES = [
+            {
+                id: 'kai',
+                name: '阿凱 (男主角)',
+                shortName: '阿凱',
+                title: '街頭節奏少年',
+                color: '#38bdf8',
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <circle cx="60" cy="64" r="36" fill="#fed7aa" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Spiky Blue Hair -->
+                    <path d="M22 58 Q18 22 45 22 L54 10 L66 22 L84 14 L86 30 Q102 35 98 58 Q88 40 60 40 Q32 40 22 58 Z" fill="#0284c7" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <!-- Red Headphones -->
+                    <path d="M22 58 C22 25 98 25 98 58" fill="none" stroke="#f43f5e" stroke-width="7" stroke-linecap="round"/>
+                    <rect x="14" y="50" width="14" height="24" rx="6" fill="#f43f5e" stroke="#1e1b4b" stroke-width="4"/>
+                    <rect x="92" y="50" width="14" height="24" rx="6" fill="#f43f5e" stroke="#1e1b4b" stroke-width="4"/>
+                    <!-- Eyes -->
+                    <circle cx="46" cy="64" r="6" fill="#1e1b4b"/>
+                    <circle cx="48" cy="62" r="2" fill="#ffffff"/>
+                    <circle cx="74" cy="64" r="6" fill="#1e1b4b"/>
+                    <circle cx="76" cy="62" r="2" fill="#ffffff"/>
+                    <!-- Big Confident Grin -->
+                    <path d="M46 78 Q60 92 74 78 Z" fill="#ffffff" stroke="#1e1b4b" stroke-width="4" stroke-linejoin="round"/>
+                    <!-- Blush -->
+                    <ellipse cx="36" cy="74" rx="5" ry="3" fill="#fb7185" opacity="0.6"/>
+                    <ellipse cx="84" cy="74" rx="5" ry="3" fill="#fb7185" opacity="0.6"/>
+                </svg>`
+            },
+            {
+                id: 'mina',
+                name: '小美 (女主角)',
+                shortName: '小美',
+                title: '閃耀電音少女',
+                color: '#f472b6',
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Twin Tails -->
+                    <circle cx="20" cy="54" r="16" fill="#ec4899" stroke="#1e1b4b" stroke-width="5"/>
+                    <circle cx="100" cy="54" r="16" fill="#ec4899" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Face -->
+                    <circle cx="60" cy="64" r="35" fill="#ffedd5" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Pink Bangs -->
+                    <path d="M25 56 Q30 22 60 22 Q90 22 95 56 Q80 42 70 50 Q60 36 50 50 Q40 42 25 56 Z" fill="#ec4899" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <!-- Yellow Star Hairclip -->
+                    <polygon points="82,26 85,33 92,33 86,37 88,44 82,40 76,44 78,37 72,33 79,33" fill="#fde047" stroke="#1e1b4b" stroke-width="3"/>
+                    <!-- Sparkly Eyes -->
+                    <circle cx="46" cy="65" r="6.5" fill="#1e1b4b"/>
+                    <circle cx="44" cy="62" r="2.5" fill="#ffffff"/>
+                    <circle cx="74" cy="65" r="6.5" fill="#1e1b4b"/>
+                    <circle cx="72" cy="62" r="2.5" fill="#ffffff"/>
+                    <!-- Happy Smile -->
+                    <path d="M48 79 Q60 90 72 79" fill="none" stroke="#1e1b4b" stroke-width="4.5" stroke-linecap="round"/>
+                    <!-- Blush -->
+                    <ellipse cx="36" cy="73" rx="6" ry="3.5" fill="#f43f5e" opacity="0.55"/>
+                    <ellipse cx="84" cy="73" rx="6" ry="3.5" fill="#f43f5e" opacity="0.55"/>
+                </svg>`
+            },
+            {
+                id: 'leo',
+                name: '阿雷 (男主角)',
+                shortName: '阿雷',
+                title: '搖滾墨鏡酷哥',
+                color: '#facc15',
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Face -->
+                    <circle cx="60" cy="66" r="35" fill="#fde68a" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Backwards Street Cap -->
+                    <path d="M24 54 C24 22 96 22 96 54 Z" fill="#f97316" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <rect x="78" y="42" width="28" height="12" rx="6" fill="#ea580c" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <!-- Lightning Badge on Cap -->
+                    <polygon points="58,28 50,42 58,42 54,52 68,38 60,38" fill="#fde047" stroke="#1e1b4b" stroke-width="2.5" stroke-linejoin="round"/>
+                    <!-- Cool Star Sunglasses -->
+                    <rect x="28" y="54" width="28" height="18" rx="6" fill="#1e1b4b" stroke="#1e1b4b" stroke-width="3"/>
+                    <rect x="64" y="54" width="28" height="18" rx="6" fill="#1e1b4b" stroke="#1e1b4b" stroke-width="3"/>
+                    <line x1="56" y1="62" x2="64" y2="62" stroke="#1e1b4b" stroke-width="5"/>
+                    <line x1="34" y1="60" x2="44" y2="60" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+                    <line x1="70" y1="60" x2="80" y2="60" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+                    <!-- Cool Smirk -->
+                    <path d="M48 82 Q62 90 76 78" fill="none" stroke="#1e1b4b" stroke-width="4.5" stroke-linecap="round"/>
+                </svg>`
+            },
+            {
+                id: 'yumi',
+                name: '優米 (女主角)',
+                shortName: '優米',
+                title: '貓耳 DJ 少女',
+                color: '#34d399',
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Cat Ear Headband -->
+                    <polygon points="26,48 22,16 48,34" fill="#10b981" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <polygon points="94,48 98,16 72,34" fill="#10b981" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <polygon points="29,40 28,24 41,34" fill="#fda4af"/>
+                    <polygon points="91,40 92,24 79,34" fill="#fda4af"/>
+                    <!-- Bob Hair Back -->
+                    <circle cx="60" cy="64" r="38" fill="#14b8a6" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Face -->
+                    <circle cx="60" cy="67" r="32" fill="#fff7ed" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <!-- Cute Bangs -->
+                    <path d="M28 58 Q40 34 60 36 Q80 34 92 58 Q76 48 60 52 Q44 48 28 58 Z" fill="#14b8a6" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <!-- Wink + Sparkle Eye -->
+                    <circle cx="46" cy="67" r="6" fill="#1e1b4b"/>
+                    <circle cx="48" cy="65" r="2.2" fill="#ffffff"/>
+                    <path d="M68 67 Q75 60 82 67" fill="none" stroke="#1e1b4b" stroke-width="4.5" stroke-linecap="round"/>
+                    <!-- Cat Mouth (:3) -->
+                    <path d="M52 79 Q56 85 60 79 Q64 85 68 79" fill="none" stroke="#1e1b4b" stroke-width="4" stroke-linecap="round"/>
+                    <!-- Blush -->
+                    <ellipse cx="37" cy="75" rx="5.5" ry="3" fill="#fb7185" opacity="0.6"/>
+                    <ellipse cx="83" cy="75" rx="5.5" ry="3" fill="#fb7185" opacity="0.6"/>
+                </svg>`
+            }
+        ];
+
+        const VILLAINS = [
+            {
+                id: 'slime',
+                name: '史萊姆國王',
+                subtitle: '⭐ 超簡單｜95 BPM',
+                bpm: 95,
+                duration: 36,
+                noteDensity: 0.64,
+                enemyRate: 42,
+                color: '#38bdf8',
+                melody: ['C4', 'D4', 'E4', 'G4', 'E4', 'D4', 'C4', 'G4'],
+                bass: ['C2', 'C2', 'F2', 'F2', 'G2', 'G2', 'C2', 'G2'],
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Golden Crown -->
+                    <path d="M36 40 L40 16 L52 28 L60 12 L68 28 L80 16 L84 40 Z" fill="#fde047" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <circle cx="60" cy="30" r="4" fill="#ef4444" stroke="#1e1b4b" stroke-width="2"/>
+                    <!-- Jelly Slime Body -->
+                    <path d="M18 86 C18 42 42 36 60 36 C78 36 102 42 102 86 C102 100 84 102 60 102 C36 102 18 100 18 86 Z" fill="#38bdf8" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Gloss Highlight -->
+                    <ellipse cx="38" cy="56" rx="8" ry="5" transform="rotate(-25 38 56)" fill="#ffffff" opacity="0.7"/>
+                    <!-- Goofy Eyes -->
+                    <circle cx="45" cy="68" r="8" fill="#ffffff" stroke="#1e1b4b" stroke-width="3.5"/>
+                    <circle cx="46" cy="68" r="4" fill="#1e1b4b"/>
+                    <circle cx="75" cy="68" r="8" fill="#ffffff" stroke="#1e1b4b" stroke-width="3.5"/>
+                    <circle cx="74" cy="68" r="4" fill="#1e1b4b"/>
+                    <!-- Silly Wide Smile -->
+                    <path d="M44 84 Q60 96 76 84" fill="none" stroke="#1e1b4b" stroke-width="4.5" stroke-linecap="round"/>
+                </svg>`
+            },
+            {
+                id: 'kroko',
+                name: '火焰恐龍王',
+                subtitle: '⭐ 簡單｜105 BPM',
+                bpm: 105,
+                duration: 38, // seconds
+                noteDensity: 0.72,
+                enemyRate: 52,
+                color: '#f97316',
+                melody: ['C4', 'E4', 'G4', 'A4', 'G4', 'E4', 'D4', 'G4'],
+                bass: ['C2', 'C2', 'G2', 'G2', 'A2', 'A2', 'F2', 'G2'],
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Horns -->
+                    <path d="M32 36 L18 14 L44 26 Z" fill="#fef08a" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <path d="M88 36 L102 14 L76 26 Z" fill="#fef08a" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <!-- Fiery Crest -->
+                    <path d="M48 24 L60 8 L72 24 Z" fill="#ef4444" stroke="#1e1b4b" stroke-width="4"/>
+                    <!-- Dino Head -->
+                    <ellipse cx="60" cy="64" rx="38" ry="34" fill="#22c55e" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Snout -->
+                    <ellipse cx="60" cy="78" rx="30" ry="18" fill="#fde047" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <!-- Angry Eyes -->
+                    <circle cx="44" cy="54" r="7" fill="#ffffff" stroke="#1e1b4b" stroke-width="3.5"/>
+                    <circle cx="46" cy="54" r="3.5" fill="#ef4444"/>
+                    <circle cx="76" cy="54" r="7" fill="#ffffff" stroke="#1e1b4b" stroke-width="3.5"/>
+                    <circle cx="74" cy="54" r="3.5" fill="#ef4444"/>
+                    <!-- Angry Brows -->
+                    <line x1="34" y1="42" x2="54" y2="49" stroke="#1e1b4b" stroke-width="5" stroke-linecap="round"/>
+                    <line x1="86" y1="42" x2="66" y2="49" stroke="#1e1b4b" stroke-width="5" stroke-linecap="round"/>
+                    <!-- Fangs -->
+                    <polygon points="44,74 49,84 54,74" fill="#ffffff" stroke="#1e1b4b" stroke-width="3"/>
+                    <polygon points="66,74 71,84 76,74" fill="#ffffff" stroke="#1e1b4b" stroke-width="3"/>
+                </svg>`
+            },
+            {
+                id: 'boobyte',
+                name: '像素幽靈王',
+                subtitle: '⭐⭐ 普通｜118 BPM',
+                bpm: 118,
+                duration: 42,
+                noteDensity: 0.85,
+                enemyRate: 68,
+                color: '#a855f7',
+                melody: ['A4', 'C5', 'E5', 'D5', 'C5', 'B4', 'A4', 'E4'],
+                bass: ['A2', 'A2', 'F2', 'F2', 'C2', 'C2', 'E2', 'E2'],
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Ghost Body -->
+                    <path d="M24 62 C24 22 96 22 96 62 L96 102 L82 90 L70 102 L60 90 L50 102 L38 90 L24 102 Z" fill="#c084fc" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <!-- Pirate Crown Hat -->
+                    <path d="M30 34 L45 14 L60 26 L75 14 L90 34 Z" fill="#fde047" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <!-- Glowing Eyes -->
+                    <ellipse cx="45" cy="58" rx="8" ry="10" fill="#1e1b4b"/>
+                    <circle cx="45" cy="56" r="4" fill="#38bdf8"/>
+                    <ellipse cx="75" cy="58" rx="8" ry="10" fill="#1e1b4b"/>
+                    <circle cx="75" cy="56" r="4" fill="#38bdf8"/>
+                    <!-- Mischievous Zigzag Grin -->
+                    <path d="M40 76 L50 82 L60 74 L70 82 L80 76" fill="none" stroke="#1e1b4b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>`
+            },
+            {
+                id: 'octo',
+                name: '太空章魚船長',
+                subtitle: '⭐⭐ 進階｜125 BPM',
+                bpm: 125,
+                duration: 44,
+                noteDensity: 0.89,
+                enemyRate: 76,
+                color: '#ec4899',
+                melody: ['D4', 'F4', 'A4', 'C5', 'A4', 'G4', 'F4', 'E4'],
+                bass: ['D2', 'D2', 'A2', 'A2', 'Bb2', 'Bb2', 'A2', 'G2'],
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Space Helmet Dome -->
+                    <circle cx="60" cy="58" r="44" fill="#e0f2fe" fill-opacity="0.45" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <!-- Octopus Head -->
+                    <ellipse cx="60" cy="56" rx="30" ry="26" fill="#ec4899" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Tentacles -->
+                    <path d="M32 72 Q22 92 34 98 M46 78 Q42 98 52 100 M74 78 Q78 98 68 100 M88 72 Q98 92 86 98" fill="none" stroke="#ec4899" stroke-width="11" stroke-linecap="round"/>
+                    <path d="M32 72 Q22 92 34 98 M46 78 Q42 98 52 100 M74 78 Q78 98 68 100 M88 72 Q98 92 86 98" fill="none" stroke="#1e1b4b" stroke-width="4" stroke-linecap="round"/>
+                    <!-- Captain Eyepatch & Eye -->
+                    <line x1="34" y1="42" x2="86" y2="56" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <circle cx="48" cy="50" r="9" fill="#1e1b4b"/>
+                    <circle cx="72" cy="52" r="8" fill="#fde047" stroke="#1e1b4b" stroke-width="3.5"/>
+                    <circle cx="72" cy="52" r="3.5" fill="#1e1b4b"/>
+                    <!-- Smug Grin -->
+                    <path d="M50 68 Q62 76 74 66" fill="none" stroke="#1e1b4b" stroke-width="4" stroke-linecap="round"/>
+                </svg>`
+            },
+            {
+                id: 'mecha',
+                name: '瘋狂機械博士',
+                subtitle: '⭐⭐⭐ 困難｜132 BPM',
+                bpm: 132,
+                duration: 46,
+                noteDensity: 0.94,
+                enemyRate: 85,
+                color: '#ef4444',
+                melody: ['E5', 'D5', 'C5', 'B4', 'A4', 'C5', 'E5', 'G5'],
+                bass: ['E2', 'E2', 'C2', 'D2', 'E2', 'G2', 'A2', 'B2'],
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Antenna -->
+                    <line x1="60" y1="24" x2="60" y2="10" stroke="#1e1b4b" stroke-width="5"/>
+                    <circle cx="60" cy="10" r="6" fill="#ef4444" stroke="#1e1b4b" stroke-width="3.5"/>
+                    <!-- Round Head -->
+                    <circle cx="60" cy="62" r="36" fill="#fecaca" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Metal Helmet Rim -->
+                    <path d="M25 54 Q60 28 95 54" fill="none" stroke="#64748b" stroke-width="10" stroke-linecap="round"/>
+                    <!-- Cool Goggles -->
+                    <circle cx="44" cy="56" r="12" fill="#38bdf8" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <circle cx="76" cy="56" r="12" fill="#38bdf8" stroke="#1e1b4b" stroke-width="4.5"/>
+                    <line x1="56" y1="56" x2="64" y2="56" stroke="#1e1b4b" stroke-width="5"/>
+                    <!-- Giant Orange Mustache -->
+                    <path d="M60 72 Q40 64 20 78 Q38 88 60 80 Q82 88 100 78 Q80 64 60 72 Z" fill="#ea580c" stroke="#1e1b4b" stroke-width="4" stroke-linejoin="round"/>
+                    <!-- Evil Smile -->
+                    <path d="M48 86 Q60 95 72 86" fill="none" stroke="#1e1b4b" stroke-width="4" stroke-linecap="round"/>
+                </svg>`
+            },
+            {
+                id: 'shadow',
+                name: '暗黑節奏魔王',
+                subtitle: '⭐⭐⭐⭐ 魔王｜145 BPM',
+                bpm: 145,
+                duration: 48,
+                noteDensity: 0.96,
+                enemyRate: 98,
+                color: '#7e22ce',
+                melody: ['E5', 'G5', 'F#5', 'E5', 'B4', 'D5', 'C5', 'B4'],
+                bass: ['E2', 'E2', 'B1', 'B1', 'C2', 'D2', 'E2', 'B1'],
+                svg: `<svg viewBox="0 0 120 120" class="w-full h-full">
+                    <!-- Giant Curved Demon Horns -->
+                    <path d="M30 46 Q10 22 26 8 Q34 26 46 34 Z" fill="#f43f5e" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <path d="M90 46 Q110 22 94 8 Q86 26 74 34 Z" fill="#f43f5e" stroke="#1e1b4b" stroke-width="4.5" stroke-linejoin="round"/>
+                    <!-- Dark Boss Head -->
+                    <path d="M24 58 C24 26 96 26 96 58 L92 90 Q60 106 28 90 Z" fill="#4c1d95" stroke="#1e1b4b" stroke-width="5" stroke-linejoin="round"/>
+                    <!-- Glowing Crimson Eyes -->
+                    <polygon points="34,54 54,60 38,66" fill="#fde047" stroke="#1e1b4b" stroke-width="3" stroke-linejoin="round"/>
+                    <polygon points="86,54 66,60 82,66" fill="#fde047" stroke="#1e1b4b" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- Sharp Fanged Grin -->
+                    <path d="M38 78 Q60 94 82 78 Q60 84 38 78 Z" fill="#f43f5e" stroke="#1e1b4b" stroke-width="4" stroke-linejoin="round"/>
+                    <polygon points="46,79 50,86 54,80" fill="#ffffff" stroke="#1e1b4b" stroke-width="2"/>
+                    <polygon points="66,80 70,86 74,79" fill="#ffffff" stroke="#1e1b4b" stroke-width="2"/>
+                </svg>`
+            }
+        ];
+
+        // Default mock champions so the leaderboard looks lively even offline
+        const DEFAULT_LEADERBOARD = [
+            { name: '節奏大師小樂', hero: '阿凱', enemy: '瘋狂機械博士', score: 9850, maxCombo: 48 },
+            { name: '電音甜心咪咪', hero: '小美', enemy: '像素幽靈王', score: 7400, maxCombo: 36 },
+            { name: '平板戰神阿強', hero: '阿凱', enemy: '火焰恐龍王', score: 5600, maxCombo: 29 }
+        ];
+
+        // =========================================================================
+        // 2. APPLICATION STATE
+        // =========================================================================
+        const state = {
+            selectedHeroId: 'kai',
+            p2HeroId: 'mina',
+            selectedVillainIdx: 0,
+            mode: 'solo', // 'solo' | 'local2p' | 'versus'
+            soundEnabled: true,
+
+            // Cloud / Multiplayer
+            db: null,
+            auth: null,
+            user: null,
+            appId: typeof __app_id !== 'undefined' ? __app_id : 'cartoon-rhythm-clash',
+            cloudReady: false,
+
+            roomId: null,
+            isHost: false,
+            roomUnsub: null,
+            roomData: null,
+
+            // Leaderboard cache
+            leaderboard: [...DEFAULT_LEADERBOARD],
+            leaderboardUnsub: null,
+
+            // Gameplay runtime
+            isPlaying: false,
+            songStartTime: 0,
+            songDuration: 40,
+            currentVillain: VILLAINS[0],
+            notes: [],
+            p2Notes: [],
+            effects: [],
+            score: 0,
+            enemyScore: 0,
+            combo: 0,
+            maxCombo: 0,
+            p2Combo: 0,
+            p2MaxCombo: 0,
+            stats: { perfect: 0, good: 0, miss: 0 },
+            p2Stats: { perfect: 0, good: 0, miss: 0 },
+            lastSyncTime: 0,
+            laneFlash: [0, 0, 0, 0],
+            p2LaneFlash: [0, 0, 0, 0],
+            rafId: null,
+            musicLoop: null
+        };
+
+        // =========================================================================
+        // 3. UI HELPERS & TOAST
+        // =========================================================================
+        const $ = (id) => document.getElementById(id);
+
+        let toastTimer = null;
+        function showToast(msg, icon = '✨') {
+            $('toastIcon').textContent = icon;
+            $('toastMsg').textContent = msg;
+            $('toastBox').classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                $('toastBox').classList.add('hidden');
+            }, 2600);
+        }
+
+        function showScreen(name) {
+            ['screenHome', 'screenGame', 'screenResult'].forEach(id => $(id).classList.add('hidden'));
+            $(name).classList.remove('hidden');
+            if (name === 'screenHome') {
+                $('btnHome').classList.add('hidden');
+            } else {
+                $('btnHome').classList.remove('hidden');
+            }
+            if (name === 'screenGame') {
+                resizeCanvas();
+            }
+        }
+
+        function getPlayerName() {
+            const val = $('inputPlayerName').value.trim();
+            return val || '節奏勇者';
+        }
+
+        function getP2Name() {
+            const val = $('inputP2Name').value.trim();
+            return val || '鍵盤挑戰者';
+        }
+
+        function getSelectedHero() {
+            return HEROES.find(h => h.id === state.selectedHeroId) || HEROES[0];
+        }
+
+        function getP2Hero() {
+            return HEROES.find(h => h.id === state.p2HeroId) || HEROES[1];
+        }
+
+        // =========================================================================
+        // 4. FIREBASE CLOUD INITIALIZATION (Strict Rules 1, 2, 3)
+        // =========================================================================
+        async function initCloud() {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                    $('cloudStatusText').textContent = '🟡 單機模式（本機排行榜運作中）';
+                    return;
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                state.auth = getAuth(app);
+                state.db = getFirestore(app);
+
+                // RULE 3: Auth BEFORE any Firestore queries
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(state.auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(state.auth);
+                }
+
+                state.user = state.auth.currentUser;
+                if (!state.user) return;
+
+                state.cloudReady = true;
+                $('cloudStatusText').textContent = '🟢 雲端即時對戰與排行榜已連線！';
+
+                // Subscribe to Leaderboard (RULE 1 strict path, RULE 2 no complex queries)
+                subscribeLeaderboard();
+
+                // Check URL for ?room=XXXX from QR code scan
+                const params = new URLSearchParams(window.location.search);
+                const urlRoom = params.get('room');
+                if (urlRoom) {
+                    switchHomeTab('versus');
+                    $('inputJoinCode').value = urlRoom.toUpperCase();
+                    joinRoom(urlRoom.toUpperCase());
+                }
+            } catch (err) {
+                console.error('Cloud init fallback:', err);
+                $('cloudStatusText').textContent = '🟡 離線練習模式（排行榜暫存於本次遊玩）';
+            }
+        }
+
+        function subscribeLeaderboard() {
+            if (!state.user || !state.db) return;
+            const lbCol = collection(state.db, 'artifacts', state.appId, 'public', 'data', 'rhythm_leaderboard');
+            state.leaderboardUnsub = onSnapshot(
+                lbCol,
+                (snap) => {
+                    const rows = [];
+                    snap.forEach(d => rows.push(d.data()));
+                    const merged = [...rows, ...DEFAULT_LEADERBOARD];
+                    // Sort in JS memory (RULE 2)
+                    merged.sort((a, b) => (b.score || 0) - (a.score || 0));
+                    state.leaderboard = merged.slice(0, 20);
+                    renderLeaderboard();
+                },
+                (err) => {
+                    console.error('Leaderboard listener error:', err);
+                }
+            );
+        }
+
+        async function saveScoreToLeaderboard(score, maxCombo, enemyName) {
+            const entry = {
+                name: getPlayerName(),
+                hero: getSelectedHero().shortName,
+                enemy: enemyName,
+                score,
+                maxCombo,
+                createdAt: Date.now()
+            };
+
+            // Always update local list immediately
+            state.leaderboard.push(entry);
+            state.leaderboard.sort((a, b) => b.score - a.score);
+            state.leaderboard = state.leaderboard.slice(0, 20);
+            renderLeaderboard();
+
+            if (!state.user || !state.db) return;
+            try {
+                const lbCol = collection(state.db, 'artifacts', state.appId, 'public', 'data', 'rhythm_leaderboard');
+                await addDoc(lbCol, entry);
+            } catch (err) {
+                console.error('Save leaderboard error:', err);
+            }
+        }
+
+        // =========================================================================
+        // 5. MULTIPLAYER QR CODE ROOMS (Firestore Real-Time Sync)
+        // =========================================================================
+        function getRoomDocRef(roomId) {
+            return doc(state.db, 'artifacts', state.appId, 'public', 'data', 'rhythm_rooms', roomId);
+        }
+
+        function generateRoomCode() {
+            const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars[Math.floor(Math.random() * chars.length)];
+            }
+            return code;
+        }
+
+        function renderQRCodeForRoom(roomCode) {
+            const container = $('qrcodeContainer');
+            container.innerHTML = '';
+            const baseUrl = window.location.origin + window.location.pathname;
+            const shareUrl = `${baseUrl}?room=${roomCode}`;
+            try {
+                new QRCode(container, {
+                    text: shareUrl,
+                    width: 156,
+                    height: 156,
+                    colorDark: '#1e1b4b',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            } catch (e) {
+                container.textContent = shareUrl;
+            }
+            $('displayRoomCode').textContent = roomCode;
+            $('qrArea').classList.remove('hidden');
+            $('qrArea').classList.add('flex');
+        }
+
+        async function createRoom() {
+            const roomCode = generateRoomCode();
+            state.roomId = roomCode;
+            state.isHost = true;
+            const songIdx = parseInt($('vsSongSelect').value, 10) || 0;
+
+            renderQRCodeForRoom(roomCode);
+
+            if (!state.user || !state.db) {
+                showToast('已產生對戰 QR Code（目前為離線示範模式）', '📱');
+                return;
+            }
+
+            try {
+                const ref = getRoomDocRef(roomCode);
+                await setDoc(ref, {
+                    roomId: roomCode,
+                    songIdx,
+                    status: 'waiting', // waiting | playing | finished
+                    hostUid: state.user.uid,
+                    hostName: getPlayerName(),
+                    hostHero: state.selectedHeroId,
+                    hostScore: 0,
+                    guestUid: null,
+                    guestName: null,
+                    guestHero: null,
+                    guestScore: 0,
+                    updatedAt: Date.now()
+                });
+                listenToRoom(roomCode);
+                showToast(`房間 ${roomCode} 已建立！快讓另一台平板掃描 QR Code`, '📡');
+            } catch (err) {
+                console.error('Create room error:', err);
+                showToast('建立房間失敗，請稍後再試', '⚠️');
+            }
+        }
+
+        async function joinRoom(code) {
+            const roomCode = code.trim().toUpperCase();
+            if (!roomCode) {
+                showToast('請輸入房間代碼！', '⚠️');
+                return;
+            }
+            if (!state.user || !state.db) {
+                showToast('目前為離線模式，無法連線其他平板', '⚠️');
+                return;
+            }
+
+            try {
+                const ref = getRoomDocRef(roomCode);
+                const snap = await getDoc(ref);
+                if (!snap.exists()) {
+                    showToast(`找不到房間 ${roomCode}，請確認代碼`, '❌');
+                    return;
+                }
+                const data = snap.data();
+                if (data.hostUid === state.user.uid) {
+                    state.roomId = roomCode;
+                    state.isHost = true;
+                    listenToRoom(roomCode);
+                    return;
+                }
+
+                state.roomId = roomCode;
+                state.isHost = false;
+                await updateDoc(ref, {
+                    guestUid: state.user.uid,
+                    guestName: getPlayerName(),
+                    guestHero: state.selectedHeroId,
+                    guestScore: 0,
+                    updatedAt: Date.now()
+                });
+
+                listenToRoom(roomCode);
+                showToast(`成功加入房間 ${roomCode}！等待房主開始`, '🎉');
+            } catch (err) {
+                console.error('Join room error:', err);
+                showToast('加入房間失敗', '⚠️');
+            }
+        }
+
+        function listenToRoom(roomCode) {
+            if (state.roomUnsub) state.roomUnsub();
+            if (!state.user || !state.db) return;
+
+            const ref = getRoomDocRef(roomCode);
+            state.roomUnsub = onSnapshot(
+                ref,
+                (snap) => {
+                    if (!snap.exists()) return;
+                    const data = snap.data();
+                    state.roomData = data;
+
+                    // Lobby UI updates
+                    if (data.guestUid) {
+                        const oppName = state.isHost ? data.guestName : data.hostName;
+                        $('vsOpponentName').textContent = oppName || '對手';
+                        $('vsLobbyReady').classList.remove('hidden');
+                        $('roomWaitingStatus').textContent = `✅ ${oppName} 已加入房間！`;
+                        if (!state.isHost) {
+                            $('btnStartVersusMatch').textContent = '⏳ 等待房主開始...';
+                            $('btnStartVersusMatch').disabled = true;
+                        } else {
+                            $('btnStartVersusMatch').textContent = '🚀 開始雙人對戰！';
+                            $('btnStartVersusMatch').disabled = false;
+                        }
+                    }
+
+                    // Trigger match start for both tablets!
+                    if (data.status === 'playing' && !state.isPlaying) {
+                        state.mode = 'versus';
+                        state.selectedVillainIdx = data.songIdx || 0;
+                        startGameSession();
+                    }
+
+                    // Live opponent score sync during gameplay
+                    if (state.isPlaying && state.mode === 'versus') {
+                        const oppScore = state.isHost ? (data.guestScore || 0) : (data.hostScore || 0);
+                        state.enemyScore = oppScore;
+                        updateBattleHUD();
+                    }
+                },
+                (err) => {
+                    console.error('Room snapshot error:', err);
+                }
+            );
+        }
+
+        async function startVersusMatchAsHost() {
+            if (!state.roomId || !state.isHost || !state.user || !state.db) return;
+            try {
+                const ref = getRoomDocRef(state.roomId);
+                await updateDoc(ref, {
+                    status: 'playing',
+                    hostScore: 0,
+                    guestScore: 0,
+                    hostHero: state.selectedHeroId,
+                    hostName: getPlayerName(),
+                    updatedAt: Date.now()
+                });
+            } catch (err) {
+                console.error('Start VS error:', err);
+            }
+        }
+
+        async function syncMyVersusScore() {
+            if (!state.roomId || !state.user || !state.db || state.mode !== 'versus') return;
+            const now = performance.now();
+            if (now - state.lastSyncTime < 220) return; // Throttle writes smoothly
+            state.lastSyncTime = now;
+            try {
+                const ref = getRoomDocRef(state.roomId);
+                const payload = state.isHost ? { hostScore: state.score } : { guestScore: state.score };
+                await updateDoc(ref, payload);
+            } catch (err) {
+                // Non-fatal sync skip
+            }
+        }
+
+        function leaveRoom() {
+            if (state.roomUnsub) {
+                state.roomUnsub();
+                state.roomUnsub = null;
+            }
+            state.roomId = null;
+            state.isHost = false;
+            state.roomData = null;
+            $('qrArea').classList.add('hidden');
+            $('qrArea').classList.remove('flex');
+            $('vsLobbyReady').classList.add('hidden');
+        }
+
+        // =========================================================================
+        // 6. TONE.JS SYNTHESIZER (Cartoon Chiptune Music + SFX)
+        // =========================================================================
+        let synthLead = null;
+        let synthBass = null;
+        let synthSfx = null;
+        let kickSynth = null;
+        let audioReady = false;
+
+        async function ensureAudio() {
+            if (!state.soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    await Tone.start();
+                }
+                if (!audioReady) {
+                    synthLead = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: 'square' },
+                        envelope: { attack: 0.01, decay: 0.12, sustain: 0.1, release: 0.15 }
+                    }).toDestination();
+                    synthLead.volume.value = -14;
+
+                    synthBass = new Tone.Synth({
+                        oscillator: { type: 'triangle' },
+                        envelope: { attack: 0.01, decay: 0.2, sustain: 0.2, release: 0.15 }
+                    }).toDestination();
+                    synthBass.volume.value = -10;
+
+                    kickSynth = new Tone.MembraneSynth().toDestination();
+                    kickSynth.volume.value = -8;
+
+                    synthSfx = new Tone.Synth({
+                        oscillator: { type: 'sine' },
+                        envelope: { attack: 0.005, decay: 0.08, sustain: 0.01, release: 0.08 }
+                    }).toDestination();
+                    synthSfx.volume.value = -6;
+
+                    audioReady = true;
+                }
+            } catch (e) {
+                console.warn('Audio init warning:', e);
+            }
+        }
+
+        function playHitSfx(quality) {
+            if (!state.soundEnabled || !audioReady || !synthSfx) return;
+            try {
+                if (quality === 'PERFECT') {
+                    synthSfx.triggerAttackRelease('C6', '32n');
+                } else if (quality === 'GOOD') {
+                    synthSfx.triggerAttackRelease('G5', '32n');
+                } else {
+                    synthSfx.triggerAttackRelease('C3', '16n');
+                }
+            } catch (e) {}
+        }
+
+        function startBackingTrack(villain) {
+            stopBackingTrack();
+            if (!state.soundEnabled || !audioReady) return;
+            try {
+                Tone.Transport.bpm.value = villain.bpm;
+                let step = 0;
+                state.musicLoop = new Tone.Loop((time) => {
+                    if (!state.isPlaying || !state.soundEnabled) return;
+                    const mNote = villain.melody[step % villain.melody.length];
+                    const bNote = villain.bass[step % villain.bass.length];
+                    if (step % 2 === 0) {
+                        kickSynth.triggerAttackRelease('C1', '8n', time);
+                    }
+                    synthBass.triggerAttackRelease(bNote, '8n', time);
+                    if (step % 2 === 0 || step % 4 === 3) {
+                        synthLead.triggerAttackRelease(mNote, '16n', time);
+                    }
+                    step++;
+                }, '8n').start(0);
+                Tone.Transport.start();
+            } catch (e) {
+                console.warn('Music loop error:', e);
+            }
+        }
+
+        function stopBackingTrack() {
+            try {
+                if (state.musicLoop) {
+                    state.musicLoop.stop();
+                    state.musicLoop.dispose();
+                    state.musicLoop = null;
+                }
+                Tone.Transport.stop();
+                Tone.Transport.cancel();
+            } catch (e) {}
+        }
+
+        // =========================================================================
+        // 7. RHYTHM GAMEPLAY ENGINE (Canvas + Hit Detection + Controls)
+        // =========================================================================
+        const canvas = $('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const LANE_COLORS = ['#fb7185', '#38bdf8', '#4ade80', '#fde047'];
+        const LANE_ARROWS = ['⬅', '⬇', '⬆', '➡'];
+        const NOTE_TRAVEL_TIME = 1.65; // seconds from top to hit line
+
+        let canvasW = 600;
+        let canvasH = 360;
+
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvasW = Math.max(280, rect.width - 16);
+            canvasH = Math.max(240, rect.height - 16);
+            canvas.width = canvasW * dpr;
+            canvas.height = canvasH * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            if (!state.isPlaying) {
+                drawGameFrame(0);
+            }
+        }
+
+        function generateBeatmap(villain) {
+            const beatInterval = 60 / villain.bpm;
+            const notes = [];
+            let t = 2.0; // 2s lead-in
+            let lastLane = -1;
+            let idx = 0;
+
+            while (t < villain.duration - 1.5) {
+                // Deterministic pseudo-random pattern based on villain & index so VS players get identical notes!
+                const hash = Math.abs(Math.sin((idx + 1) * 12.9898 + villain.bpm * 78.233) * 43758.5453);
+                const frac = hash - Math.floor(hash);
+
+                if (frac < villain.noteDensity) {
+                    let lane = Math.floor(((frac * 100) % 4));
+                    if (lane === lastLane) {
+                        lane = (lane + 1) % 4;
+                    }
+                    lastLane = lane;
+                    notes.push({
+                        id: idx,
+                        lane,
+                        time: t,
+                        hit: false,
+                        missed: false
+                    });
+                }
+                t += beatInterval * (villain.bpm > 125 ? 0.5 : 0.75);
+                idx++;
+            }
+            return notes;
+        }
+
+        async function startGameSession() {
+            await ensureAudio();
+
+            const villain = VILLAINS[state.selectedVillainIdx] || VILLAINS[0];
+            state.currentVillain = villain;
+            state.songDuration = villain.duration;
+            state.notes = generateBeatmap(villain);
+            state.p2Notes = state.mode === 'local2p' ? generateBeatmap(villain) : [];
+            state.effects = [];
+            state.score = 0;
+            state.enemyScore = 0;
+            state.combo = 0;
+            state.maxCombo = 0;
+            state.p2Combo = 0;
+            state.p2MaxCombo = 0;
+            state.stats = { perfect: 0, good: 0, miss: 0 };
+            state.p2Stats = { perfect: 0, good: 0, miss: 0 };
+            state.laneFlash = [0, 0, 0, 0];
+            state.p2LaneFlash = [0, 0, 0, 0];
+
+            // Toggle single vs 2P split directional pads
+            if (state.mode === 'local2p') {
+                $('padsSingle').classList.add('hidden');
+                $('padsLocal2p').classList.remove('hidden');
+                $('padsLocal2p').classList.add('grid');
+            } else {
+                $('padsSingle').classList.remove('hidden');
+                $('padsLocal2p').classList.add('hidden');
+                $('padsLocal2p').classList.remove('grid');
+            }
+
+            // Setup HUD Avatars & Names
+            const hero = getSelectedHero();
+            $('hudHeroAvatar').innerHTML = hero.svg;
+            $('hudHeroName').textContent = getPlayerName();
+
+            if (state.mode === 'local2p') {
+                const p2Hero = getP2Hero();
+                $('hudEnemyAvatar').innerHTML = p2Hero.svg;
+                $('hudEnemyName').textContent = getP2Name();
+                $('hudEnemySub').textContent = 'COMBO 0';
+            } else if (state.mode === 'versus' && state.roomData) {
+                const oppHeroId = state.isHost ? state.roomData.guestHero : state.roomData.hostHero;
+                const oppHero = HEROES.find(h => h.id === oppHeroId) || HEROES[1];
+                const oppName = state.isHost ? state.roomData.guestName : state.roomData.hostName;
+                $('hudEnemyAvatar').innerHTML = oppHero.svg;
+                $('hudEnemyName').textContent = oppName || '平板對手';
+                $('hudEnemySub').textContent = '即時分數';
+            } else {
+                $('hudEnemyAvatar').innerHTML = villain.svg;
+                $('hudEnemyName').textContent = villain.name;
+                $('hudEnemySub').textContent = '反派戰力';
+            }
+
+            updateBattleHUD();
+            showScreen('screenGame');
+
+            // 3-2-1 Countdown
+            $('countdownOverlay').classList.remove('hidden');
+            let count = 3;
+            $('countdownText').textContent = count;
+            playHitSfx('GOOD');
+
+            const cdTimer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    $('countdownText').textContent = count;
+                    playHitSfx('GOOD');
+                } else if (count === 0) {
+                    $('countdownText').textContent = 'GO!';
+                    playHitSfx('PERFECT');
+                } else {
+                    clearInterval(cdTimer);
+                    $('countdownOverlay').classList.add('hidden');
+                    state.isPlaying = true;
+                    state.songStartTime = performance.now() / 1000;
+                    startBackingTrack(villain);
+                    cancelAnimationFrame(state.rafId);
+                    gameLoop();
+                }
+            }, 650);
+        }
+
+        function triggerAvatarAnim(elementId, animClass) {
+            const el = $(elementId);
+            el.classList.remove('anim-attack', 'anim-shake');
+            void el.offsetWidth;
+            el.classList.add(animClass);
+        }
+
+        function handleLaneInput(lane, player = 1) {
+            // Visual press feedback on pad button
+            const padId = state.mode === 'local2p' ? `p${player}-pad-${lane}` : `pad-${lane}`;
+            const padBtn = $(padId);
+            if (padBtn) {
+                padBtn.classList.add('active-hit');
+                setTimeout(() => padBtn.classList.remove('active-hit'), 110);
+            }
+
+            if (!state.isPlaying) return;
+
+            const isP2 = state.mode === 'local2p' && player === 2;
+            const targetNotes = isP2 ? state.p2Notes : state.notes;
+            const targetFlash = isP2 ? state.p2LaneFlash : state.laneFlash;
+            targetFlash[lane] = 1.0;
+
+            const elapsed = performance.now() / 1000 - state.songStartTime;
+
+            // Find closest unhit note in this lane within generous timing window
+            let bestNote = null;
+            let bestDiff = Infinity;
+            for (const note of targetNotes) {
+                if (note.hit || note.missed || note.lane !== lane) continue;
+                const diff = Math.abs(note.time - elapsed);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestNote = note;
+                }
+            }
+
+            const hitY = canvasH - 56;
+            let cx = 0;
+            if (state.mode === 'local2p') {
+                const divider = 14;
+                const halfW = (canvasW - divider) / 2;
+                const laneW = halfW / 4;
+                const offsetX = isP2 ? halfW + divider : 0;
+                cx = offsetX + lane * laneW + laneW / 2;
+            } else {
+                const laneW = canvasW / 4;
+                cx = lane * laneW + laneW / 2;
+            }
+
+            // Generous hit windows so pressing the right button feels awesome & rewarding!
+            if (bestNote && bestDiff <= 0.34) {
+                bestNote.hit = true;
+                let comboNow = 0;
+                if (isP2) {
+                    state.p2Combo++;
+                    if (state.p2Combo > state.p2MaxCombo) state.p2MaxCombo = state.p2Combo;
+                    comboNow = state.p2Combo;
+                } else {
+                    state.combo++;
+                    if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+                    comboNow = state.combo;
+                }
+
+                const comboBonus = Math.min(comboNow * 10, 150);
+                let quality = 'GOOD';
+                let pts = 60 + comboBonus;
+                let color = '#4ade80';
+
+                if (bestDiff <= 0.14) {
+                    quality = 'PERFECT!';
+                    pts = 120 + comboBonus;
+                    color = '#fde047';
+                    if (isP2) state.p2Stats.perfect++; else state.stats.perfect++;
+                    playHitSfx('PERFECT');
+                } else {
+                    if (isP2) state.p2Stats.good++; else state.stats.good++;
+                    playHitSfx('GOOD');
+                }
+
+                if (isP2) {
+                    state.enemyScore += pts;
+                    triggerAvatarAnim('hudEnemyAvatar', 'anim-attack');
+                    triggerAvatarAnim('hudHeroAvatar', 'anim-shake');
+                } else {
+                    state.score += pts;
+                    triggerAvatarAnim('hudHeroAvatar', 'anim-attack');
+                    triggerAvatarAnim('hudEnemyAvatar', 'anim-shake');
+                }
+
+                state.effects.push({
+                    text: `${quality} +${pts}`,
+                    x: cx,
+                    y: hitY - 24,
+                    color,
+                    alpha: 1.0,
+                    vy: -1.6
+                });
+
+                updateBattleHUD();
+                if (!isP2) syncMyVersusScore();
+            } else {
+                // Pressed wrong lane or way too early -> light feedback
+                playHitSfx('MISS');
+                state.effects.push({
+                    text: 'OOPS!',
+                    x: cx,
+                    y: hitY - 18,
+                    color: '#fb7185',
+                    alpha: 0.9,
+                    vy: -1.0
+                });
+            }
+        }
+
+        function updateBattleHUD() {
+            $('hudScore').textContent = state.score.toLocaleString();
+            $('hudCombo').textContent = state.combo;
+            $('hudEnemyScore').textContent = Math.floor(state.enemyScore).toLocaleString();
+            if (state.mode === 'local2p') {
+                $('hudEnemySub').textContent = `COMBO ${state.p2Combo}`;
+            }
+
+            const total = state.score + state.enemyScore;
+            let pct = 50;
+            if (total > 0) {
+                pct = Math.max(8, Math.min(92, (state.score / total) * 100));
+            }
+            $('clashBarFill').style.width = `${pct}%`;
+        }
+
+        function gameLoop() {
+            if (!state.isPlaying) return;
+
+            const now = performance.now() / 1000;
+            const elapsed = now - state.songStartTime;
+            const remaining = Math.max(0, state.songDuration - elapsed);
+
+            // Update timer display
+            const secs = Math.ceil(remaining);
+            $('hudTimer').textContent = `00:${secs < 10 ? '0' + secs : secs}`;
+
+            // Solo mode: Villain steadily gains power so it feels like a real battle
+            if (state.mode === 'solo') {
+                state.enemyScore = elapsed * state.currentVillain.enemyRate;
+                $('hudEnemyScore').textContent = Math.floor(state.enemyScore).toLocaleString();
+                updateBattleHUD();
+            }
+
+            // Check missed notes (Player 1)
+            const p1Divider = 14;
+            const p1Width = state.mode === 'local2p' ? (canvasW - p1Divider) / 2 : canvasW;
+            const p1LaneW = p1Width / 4;
+            for (const note of state.notes) {
+                if (!note.hit && !note.missed && elapsed - note.time > 0.35) {
+                    note.missed = true;
+                    state.combo = 0;
+                    state.stats.miss++;
+                    state.effects.push({
+                        text: 'MISS',
+                        x: note.lane * p1LaneW + p1LaneW / 2,
+                        y: canvasH - 60,
+                        color: '#f43f5e',
+                        alpha: 1.0,
+                        vy: -1.1
+                    });
+                    updateBattleHUD();
+                }
+            }
+
+            // Check missed notes (Player 2 in PC Local 2P mode)
+            if (state.mode === 'local2p') {
+                const p2OffsetX = p1Width + p1Divider;
+                for (const note of state.p2Notes) {
+                    if (!note.hit && !note.missed && elapsed - note.time > 0.35) {
+                        note.missed = true;
+                        state.p2Combo = 0;
+                        state.p2Stats.miss++;
+                        state.effects.push({
+                            text: 'MISS',
+                            x: p2OffsetX + note.lane * p1LaneW + p1LaneW / 2,
+                            y: canvasH - 60,
+                            color: '#f43f5e',
+                            alpha: 1.0,
+                            vy: -1.1
+                        });
+                        updateBattleHUD();
+                    }
+                }
+            }
+
+            // Decay lane flashes
+            for (let i = 0; i < 4; i++) {
+                state.laneFlash[i] = Math.max(0, state.laneFlash[i] - 0.08);
+                state.p2LaneFlash[i] = Math.max(0, state.p2LaneFlash[i] - 0.08);
+            }
+
+            drawGameFrame(elapsed);
+
+            if (elapsed >= state.songDuration) {
+                finishGame();
+                return;
+            }
+
+            state.rafId = requestAnimationFrame(gameLoop);
+        }
+
+        function drawHighway(offsetX, width, notes, laneFlash, elapsed, labels, badgeText) {
+            const laneW = width / 4;
+            const hitY = canvasH - 54;
+
+            // Draw 4 Lanes & Dividers
+            for (let i = 0; i < 4; i++) {
+                const x = offsetX + i * laneW;
+
+                // Subtle alternating lane tint
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)';
+                ctx.fillRect(x, 0, laneW, canvasH);
+
+                // Lane Flash when pressed
+                if (laneFlash[i] > 0) {
+                    ctx.fillStyle = LANE_COLORS[i];
+                    ctx.globalAlpha = laneFlash[i] * 0.28;
+                    ctx.fillRect(x, 0, laneW, canvasH);
+                    ctx.globalAlpha = 1;
+                }
+
+                // Lane divider
+                if (i > 0) {
+                    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, canvasH);
+                    ctx.stroke();
+                }
+
+                // Target Receptor Circle
+                const cx = x + laneW / 2;
+                const radius = Math.min(laneW * 0.36, 28);
+
+                ctx.beginPath();
+                ctx.arc(cx, hitY, radius, 0, Math.PI * 2);
+                ctx.fillStyle = laneFlash[i] > 0.1 ? LANE_COLORS[i] : 'rgba(30, 27, 75, 0.85)';
+                ctx.fill();
+                ctx.lineWidth = 3.5;
+                ctx.strokeStyle = LANE_COLORS[i];
+                ctx.stroke();
+
+                // Target Arrow / Key Glyph
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `900 ${Math.round(radius * 0.92)}px Fredoka, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(labels[i], cx, hitY + 1);
+            }
+
+            // Optional Player Label Badge at Top of Highway (for 2P Split Screen)
+            if (badgeText) {
+                ctx.fillStyle = 'rgba(30, 27, 75, 0.78)';
+                ctx.fillRect(offsetX + 8, 8, Math.min(width - 16, 150), 26);
+                ctx.strokeStyle = '#fde047';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(offsetX + 8, 8, Math.min(width - 16, 150), 26);
+                ctx.fillStyle = '#fde047';
+                ctx.font = '900 13px Fredoka, Noto Sans TC, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(badgeText, offsetX + 16, 21);
+            }
+
+            // Draw Hit Zone Horizontal Guideline
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(offsetX, hitY);
+            ctx.lineTo(offsetX + width, hitY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Draw Falling Cartoon Notes
+            const noteRadius = Math.min(laneW * 0.35, 27);
+            for (const note of notes) {
+                if (note.hit || note.missed) continue;
+                const timeUntilHit = note.time - elapsed;
+                if (timeUntilHit > NOTE_TRAVEL_TIME || timeUntilHit < -0.35) continue;
+
+                const progress = 1 - (timeUntilHit / NOTE_TRAVEL_TIME);
+                const y = -noteRadius + progress * (hitY + noteRadius);
+                const cx = offsetX + note.lane * laneW + laneW / 2;
+
+                // Cartoon shadow
+                ctx.beginPath();
+                ctx.arc(cx + 3, y + 4, noteRadius, 0, Math.PI * 2);
+                ctx.fillStyle = '#0f172a';
+                ctx.fill();
+
+                // Bright Note Bubble
+                ctx.beginPath();
+                ctx.arc(cx, y, noteRadius, 0, Math.PI * 2);
+                ctx.fillStyle = LANE_COLORS[note.lane];
+                ctx.fill();
+                ctx.lineWidth = 3.5;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+
+                // Arrow / Key inside Note
+                ctx.fillStyle = '#1e1b4b';
+                ctx.font = `900 ${Math.round(noteRadius * 1.0)}px Fredoka, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(labels[note.lane], cx, y + 1);
+            }
+        }
+
+        function drawGameFrame(elapsed) {
+            // Cartoon Starry Stage Background
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, canvasH);
+            bgGrad.addColorStop(0, '#1e1b4b');
+            bgGrad.addColorStop(1, '#312e81');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, canvasW, canvasH);
+
+            if (state.mode === 'local2p') {
+                const divider = 14;
+                const halfW = (canvasW - divider) / 2;
+                drawHighway(0, halfW, state.notes, state.laneFlash, elapsed, ['A', 'S', 'W', 'D'], `1P ${getPlayerName()}`);
+                drawHighway(halfW + divider, halfW, state.p2Notes, state.p2LaneFlash, elapsed, LANE_ARROWS, `2P ${getP2Name()}`);
+
+                // Center Comic VS Divider
+                ctx.fillStyle = '#fde047';
+                ctx.fillRect(halfW, 0, divider, canvasH);
+                ctx.strokeStyle = '#1e1b4b';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(halfW, 0, divider, canvasH);
+            } else {
+                drawHighway(0, canvasW, state.notes, state.laneFlash, elapsed, LANE_ARROWS, null);
+            }
+
+            // Draw Pop-up Hit Effects
+            for (let i = state.effects.length - 1; i >= 0; i--) {
+                const ef = state.effects[i];
+                ef.y += ef.vy;
+                ef.alpha -= 0.032;
+                if (ef.alpha <= 0) {
+                    state.effects.splice(i, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = ef.alpha;
+                ctx.font = '900 18px Fredoka, Noto Sans TC, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = '#1e1b4b';
+                ctx.strokeText(ef.text, ef.x, ef.y);
+                ctx.fillStyle = ef.color;
+                ctx.fillText(ef.text, ef.x, ef.y);
+                ctx.restore();
+            }
+        }
+
+        async function finishGame() {
+            state.isPlaying = false;
+            cancelAnimationFrame(state.rafId);
+            stopBackingTrack();
+
+            // Final score sync for versus
+            if (state.mode === 'versus' && state.roomId && state.user && state.db) {
+                try {
+                    const ref = getRoomDocRef(state.roomId);
+                    const payload = state.isHost
+                        ? { hostScore: state.score, status: 'finished' }
+                        : { guestScore: state.score };
+                    await updateDoc(ref, payload);
+                } catch (e) {}
+            }
+
+            const hero = getSelectedHero();
+            const myScore = state.score;
+            const oppScore = Math.floor(state.enemyScore);
+            const isWin = myScore >= oppScore;
+
+            if (state.mode === 'local2p') {
+                if (myScore > oppScore) {
+                    $('resultBanner').textContent = `🎉 ${getPlayerName()} 獲勝！`;
+                } else if (oppScore > myScore) {
+                    $('resultBanner').textContent = `🎉 ${getP2Name()} 獲勝！`;
+                } else {
+                    $('resultBanner').textContent = '🤝 雙方平手！勢均力敵！';
+                }
+            } else {
+                $('resultBanner').textContent = isWin ? '🎉 節奏大勝利！' : '💥 差一點點！再挑戰一次！';
+            }
+
+            $('resHeroAvatar').innerHTML = hero.svg;
+            $('resHeroName').textContent = getPlayerName();
+            $('resMyScore').textContent = myScore.toLocaleString();
+
+            let enemyLabel = state.currentVillain.name;
+            if (state.mode === 'local2p') {
+                enemyLabel = getP2Name();
+                $('resEnemyAvatar').innerHTML = getP2Hero().svg;
+            } else if (state.mode === 'versus' && state.roomData) {
+                const oppHeroId = state.isHost ? state.roomData.guestHero : state.roomData.hostHero;
+                const oppHero = HEROES.find(h => h.id === oppHeroId) || HEROES[1];
+                enemyLabel = (state.isHost ? state.roomData.guestName : state.roomData.hostName) || '平板對手';
+                $('resEnemyAvatar').innerHTML = oppHero.svg;
+            } else {
+                $('resEnemyAvatar').innerHTML = state.currentVillain.svg;
+            }
+            $('resEnemyName').textContent = enemyLabel;
+            $('resEnemyScore').textContent = oppScore.toLocaleString();
+
+            $('statPerfect').textContent = state.stats.perfect;
+            $('statGood').textContent = state.stats.good;
+            $('statMiss').textContent = state.stats.miss;
+            $('statMaxCombo').textContent = state.maxCombo;
+
+            // Record to Leaderboard (in local 2P, record the higher scorer)
+            if (state.mode === 'local2p' && oppScore > myScore) {
+                const winnerEntry = {
+                    name: getP2Name(),
+                    hero: getP2Hero().shortName,
+                    enemy: `${getPlayerName()} (電腦2P)`,
+                    score: oppScore,
+                    maxCombo: state.p2MaxCombo,
+                    createdAt: Date.now()
+                };
+                state.leaderboard.push(winnerEntry);
+                state.leaderboard.sort((a, b) => b.score - a.score);
+                state.leaderboard = state.leaderboard.slice(0, 20);
+                renderLeaderboard();
+                if (state.user && state.db) {
+                    const lbCol = collection(state.db, 'artifacts', state.appId, 'public', 'data', 'rhythm_leaderboard');
+                    addDoc(lbCol, winnerEntry).catch(() => {});
+                }
+            } else {
+                saveScoreToLeaderboard(myScore, state.maxCombo, state.mode === 'local2p' ? `${enemyLabel} (電腦2P)` : enemyLabel);
+            }
+
+            showScreen('screenResult');
+        }
+
+        // =========================================================================
+        // 8. RENDER HEROES, VILLAINS & LEADERBOARD
+        // =========================================================================
+        function renderHeroes() {
+            const grid = $('heroGrid');
+            grid.innerHTML = '';
+            HEROES.forEach(hero => {
+                const isSel = hero.id === state.selectedHeroId;
+                const card = document.createElement('button');
+                card.className = `comic-card p-3 flex flex-col items-center text-center gap-2 ${isSel ? 'selected' : ''}`;
+                card.innerHTML = `
+                    <div class="w-20 h-20 rounded-2xl border-3 border-indigo-950 p-1 shrink-0" style="background:${hero.color}33; border: 3px solid #1e1b4b;">
+                        ${hero.svg}
+                    </div>
+                    <div>
+                        <div class="font-black text-sm sm:text-base leading-tight">${hero.name}</div>
+                        <div class="text-xs font-bold text-indigo-900/75 mt-0.5">${hero.title}</div>
+                        <div class="mt-1.5 inline-block text-xs font-black px-2.5 py-0.5 rounded-full border-2 border-indigo-950 ${isSel ? 'bg-pink-500 text-white' : 'bg-white'}">
+                            ${isSel ? '✔ 已選擇' : '點擊選擇'}
+                        </div>
+                    </div>
+                `;
+                card.addEventListener('click', () => {
+                    state.selectedHeroId = hero.id;
+                    renderHeroes();
+                    ensureAudio().then(() => playHitSfx('GOOD'));
+                });
+                grid.appendChild(card);
+            });
+        }
+
+        function renderP2Heroes() {
+            const grid = $('p2HeroGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            HEROES.forEach(hero => {
+                const isSel = hero.id === state.p2HeroId;
+                const card = document.createElement('button');
+                card.className = `comic-card p-2.5 flex flex-col items-center text-center gap-1.5 ${isSel ? 'selected' : ''}`;
+                card.innerHTML = `
+                    <div class="w-16 h-16 rounded-2xl border-3 border-indigo-950 p-1 shrink-0" style="background:${hero.color}33; border: 3px solid #1e1b4b;">
+                        ${hero.svg}
+                    </div>
+                    <div class="font-black text-xs sm:text-sm leading-tight">${hero.shortName}</div>
+                    <div class="text-[11px] font-black px-2 py-0.5 rounded-full border-2 border-indigo-950 ${isSel ? 'bg-orange-400 text-indigo-950' : 'bg-white'}">
+                        ${isSel ? '✔ 2P角色' : '選擇'}
+                    </div>
+                `;
+                card.addEventListener('click', () => {
+                    state.p2HeroId = hero.id;
+                    renderP2Heroes();
+                    ensureAudio().then(() => playHitSfx('GOOD'));
+                });
+                grid.appendChild(card);
+            });
+        }
+
+        function renderVillains() {
+            const grid = $('villainGrid');
+            grid.innerHTML = '';
+            VILLAINS.forEach((v, idx) => {
+                const isSel = idx === state.selectedVillainIdx;
+                const card = document.createElement('button');
+                card.className = `comic-card p-3 flex flex-col items-center text-center gap-2 ${isSel ? 'selected' : ''}`;
+                card.innerHTML = `
+                    <div class="w-20 h-20 rounded-2xl border-3 border-indigo-950 p-1" style="background:${v.color}33; border: 3px solid #1e1b4b;">
+                        ${v.svg}
+                    </div>
+                    <div class="font-black text-base sm:text-lg leading-tight">${v.name}</div>
+                    <div class="text-xs font-black px-2.5 py-0.5 rounded-full bg-white border-2 border-indigo-950">${v.subtitle}</div>
+                `;
+                card.addEventListener('click', () => {
+                    state.selectedVillainIdx = idx;
+                    renderVillains();
+                    ensureAudio().then(() => playHitSfx('GOOD'));
+                });
+                grid.appendChild(card);
+            });
+        }
+
+        function renderLeaderboard() {
+            const list = $('leaderboardList');
+            list.innerHTML = '';
+            if (state.leaderboard.length === 0) {
+                list.innerHTML = `<div class="text-center font-bold py-6 text-indigo-900/60">目前還沒有紀錄，快來當第一名！</div>`;
+                return;
+            }
+            state.leaderboard.forEach((row, idx) => {
+                const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                const bg = idx === 0 ? 'bg-yellow-100' : idx === 1 ? 'bg-slate-100' : idx === 2 ? 'bg-orange-100' : 'bg-white';
+                const item = document.createElement('div');
+                item.className = `flex items-center justify-between p-3 rounded-2xl border-3 border-indigo-950 ${bg}`;
+                item.style.border = '3px solid #1e1b4b';
+                item.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-xl font-black w-8 text-center">${medal}</span>
+                        <div>
+                            <div class="font-black text-base leading-tight">${escapeHtml(row.name || '勇者')}</div>
+                            <div class="text-xs font-bold text-indigo-900/70">
+                                角色：${escapeHtml(row.hero || '阿凱')} ｜ 對手：${escapeHtml(row.enemy || '反派')}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-xl font-black text-pink-600">${(row.score || 0).toLocaleString()}</div>
+                        <div class="text-xs font-bold text-indigo-900/70">Max ${row.maxCombo || 0} Combo</div>
+                    </div>
+                `;
+                list.appendChild(item);
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function switchHomeTab(mode) {
+            state.mode = mode;
+            $('panelSolo').classList.toggle('hidden', mode !== 'solo');
+            $('panelLocal2p').classList.toggle('hidden', mode !== 'local2p');
+            $('panelVersus').classList.toggle('hidden', mode !== 'versus');
+
+            // Reset tab styles
+            $('tabSolo').className = 'comic-btn px-3 py-2 text-xs sm:text-sm flex-1 sm:flex-none ' +
+                (mode === 'solo' ? 'bg-yellow-300 text-indigo-950' : 'bg-white text-indigo-950');
+            $('tabLocal2p').className = 'comic-btn px-3 py-2 text-xs sm:text-sm flex-1 sm:flex-none ' +
+                (mode === 'local2p' ? 'bg-orange-400 text-indigo-950' : 'bg-white text-indigo-950');
+            $('tabVersus').className = 'comic-btn px-3 py-2 text-xs sm:text-sm flex-1 sm:flex-none ' +
+                (mode === 'versus' ? 'bg-purple-500 text-white' : 'bg-purple-200 text-indigo-950');
+        }
+
+        // =========================================================================
+        // 9. EVENT LISTENERS (Keyboard, Touch, Swipe, Buttons)
+        // =========================================================================
+        function setupControls() {
+            // Keyboard Arrow Keys + WASD (Split for PC 2P Local Battle!)
+            window.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
+                if (!state.isPlaying) return;
+
+                const wasdMap = { KeyA: 0, KeyS: 1, KeyW: 2, KeyD: 3 };
+                const arrowMap = { ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 };
+
+                if (state.mode === 'local2p') {
+                    if (wasdMap[e.code] !== undefined) {
+                        e.preventDefault();
+                        handleLaneInput(wasdMap[e.code], 1);
+                    } else if (arrowMap[e.code] !== undefined) {
+                        e.preventDefault();
+                        handleLaneInput(arrowMap[e.code], 2);
+                    }
+                } else {
+                    const lane = wasdMap[e.code] !== undefined ? wasdMap[e.code] : arrowMap[e.code];
+                    if (lane !== undefined) {
+                        e.preventDefault();
+                        handleLaneInput(lane, 1);
+                    }
+                }
+            });
+
+            // On-screen Touch / Mouse Arrow Pads (Single & 2P)
+            for (let i = 0; i < 4; i++) {
+                const btn = $(`pad-${i}`);
+                btn.addEventListener('pointerdown', (e) => {
+                    e.preventDefault();
+                    handleLaneInput(i, 1);
+                });
+
+                const p1Btn = $(`p1-pad-${i}`);
+                if (p1Btn) {
+                    p1Btn.addEventListener('pointerdown', (e) => {
+                        e.preventDefault();
+                        handleLaneInput(i, 1);
+                    });
+                }
+
+                const p2Btn = $(`p2-pad-${i}`);
+                if (p2Btn) {
+                    p2Btn.addEventListener('pointerdown', (e) => {
+                        e.preventDefault();
+                        handleLaneInput(i, 2);
+                    });
+                }
+            }
+
+            // Swipe Gesture on Canvas (Bonus Tablet/Mobile Control)
+            let touchStartX = 0;
+            let touchStartY = 0;
+            canvas.addEventListener('touchstart', (e) => {
+                if (!state.isPlaying || e.touches.length === 0) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, { passive: true });
+
+            canvas.addEventListener('touchend', (e) => {
+                if (!state.isPlaying || e.changedTouches.length === 0) return;
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = e.changedTouches[0].clientY - touchStartY;
+                if (Math.hypot(dx, dy) < 28) return;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    handleLaneInput(dx < 0 ? 0 : 3);
+                } else {
+                    handleLaneInput(dy > 0 ? 1 : 2);
+                }
+            }, { passive: true });
+
+            // UI Buttons
+            $('tabSolo').addEventListener('click', () => switchHomeTab('solo'));
+            $('tabLocal2p').addEventListener('click', () => switchHomeTab('local2p'));
+            $('tabVersus').addEventListener('click', () => switchHomeTab('versus'));
+
+            $('btnStartSolo').addEventListener('click', () => {
+                state.mode = 'solo';
+                startGameSession();
+            });
+
+            $('btnStartLocal2p').addEventListener('click', () => {
+                state.mode = 'local2p';
+                state.selectedVillainIdx = parseInt($('local2pSongSelect').value, 10) || 0;
+                startGameSession();
+            });
+
+            $('btnCreateRoom').addEventListener('click', createRoom);
+            $('btnCancelRoom').addEventListener('click', leaveRoom);
+
+            $('btnJoinRoom').addEventListener('click', () => {
+                joinRoom($('inputJoinCode').value);
+            });
+
+            $('btnCopyRoomLink').addEventListener('click', () => {
+                if (!state.roomId) return;
+                const shareUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomId}`;
+                const tempInput = document.createElement('input');
+                tempInput.value = shareUrl;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                try {
+                    document.execCommand('copy');
+                    showToast('對戰連結已複製！可傳給另一台平板開啟', '📋');
+                } catch (e) {
+                    showToast(`請手動分享房間代碼：${state.roomId}`, '📱');
+                }
+                document.body.removeChild(tempInput);
+            });
+
+            $('btnStartVersusMatch').addEventListener('click', startVersusMatchAsHost);
+
+            $('btnSoundToggle').addEventListener('click', () => {
+                state.soundEnabled = !state.soundEnabled;
+                $('btnSoundToggle').textContent = state.soundEnabled ? '🔊 音效開' : '🔇 音效關';
+                if (!state.soundEnabled) stopBackingTrack();
+            });
+
+            const openLb = () => {
+                renderLeaderboard();
+                $('modalLeaderboard').classList.remove('hidden');
+            };
+            $('btnOpenLeaderboard').addEventListener('click', openLb);
+            $('btnResultLeaderboard').addEventListener('click', openLb);
+            $('btnCloseLeaderboard').addEventListener('click', () => {
+                $('modalLeaderboard').classList.add('hidden');
+            });
+
+            const goHome = () => {
+                state.isPlaying = false;
+                cancelAnimationFrame(state.rafId);
+                stopBackingTrack();
+                showScreen('screenHome');
+            };
+            $('btnHome').addEventListener('click', goHome);
+            $('btnQuitGame').addEventListener('click', goHome);
+            $('btnResultHome').addEventListener('click', goHome);
+
+            $('btnPlayAgain').addEventListener('click', () => {
+                if (state.mode === 'versus' && state.isHost) {
+                    startVersusMatchAsHost();
+                } else if (state.mode === 'local2p') {
+                    startGameSession();
+                } else {
+                    state.mode = 'solo';
+                    startGameSession();
+                }
+            });
+
+            window.addEventListener('resize', resizeCanvas);
+        }
+
+        // =========================================================================
+        // 10. INITIALIZE ON WINDOW LOAD
+        // =========================================================================
+        window.onload = function () {
+            renderHeroes();
+            renderP2Heroes();
+            renderVillains();
+            renderLeaderboard();
+            setupControls();
+            resizeCanvas();
+            initCloud();
+        };
+    </script>
+</body>
+</html>
